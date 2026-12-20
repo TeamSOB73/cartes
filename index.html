@@ -119,6 +119,30 @@
   @keyframes fade { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
   #reveal .card { box-shadow: 0 10px 40px rgba(0,0,0,.6); }
 
+  /* ---------- Phase 4 : jeu complet ---------- */
+  #deck {
+    position: fixed; inset: 0; z-index: 12; display: none; touch-action: none;
+    align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #17803d 0%, #0e6a30 55%, #08481f 100%);
+  }
+  #deck.show { display: flex; }
+  #stack { position: relative; width: var(--cw); height: var(--ch); }
+  #stack .card { position: absolute; left: 0; top: 0; }
+  #stack .thick {
+    position: absolute; inset: 0; border-radius: calc(var(--cw) * .08); background: #f4f2ec;
+    transform: translate(var(--th), var(--th));
+    box-shadow: 1px 1px 0 #d8d5cc, 2px 2px 0 #f4f2ec, 3px 3px 0 #d8d5cc, 4px 4px 0 #f4f2ec,
+                5px 5px 0 #d8d5cc, 6px 6px 12px rgba(0,0,0,.45);
+  }
+  #stack .top { touch-action: none; cursor: grab; }
+  #stack .blur { filter: blur(11px); transform: translateX(-4%); }
+  #fan { position: relative; width: 100%; height: var(--ch); }
+  #fan .card {
+    position: absolute; top: 0;
+    left: calc(50% - (var(--cw) / 2) - (var(--n) - 1) * var(--off) / 2 + var(--i) * var(--off));
+    animation: drop .3s ease-out;
+  }
+
   /* ---------- Flèche retour ---------- */
   #back {
     position: absolute; top: 0; right: 0; width: 46px; height: 46px; border: 0; border-radius: 50%;
@@ -166,6 +190,8 @@
 
 <div id="reveal"></div>
 
+<div id="deck"><div id="stack"></div><div id="fan"></div></div>
+
 <div id="settings">
   <div class="sbox">
     <h2>Paramètres</h2>
@@ -206,7 +232,7 @@ const LABELS = ['A','2','3','4','5','6','7','8','9','10','V','D','R']; // valeur
 let entered = [];          // [{v: 1..13, s: 0..3}]
 let firstOrder = null;     // 'suit' (couleur puis valeur) ou 'value' (valeur puis couleur)
 let pendSuit = null, pendVal = null, firstTap = null;
-let phase = 1;              // 1, 2 ou 3
+let phase = 1;              // 1, 2, 3 ou 4
 
 /* ======================================================================
    Décodage secret
@@ -333,18 +359,20 @@ function courtHalf(c) {
     ${pip(c.s, 26.5, 25, 14)}`;
 }
 
+let svgUid = 0;
 function faceArt(c) {
-  const half = courtHalf(c);
+  const u = ++svgUid;   // identifiants uniques : chaque carte a ses propres motifs
+  const half = courtHalf(c).replaceAll('url(#lozenge)', `url(#lozenge${u})`);
   return `
     <defs>
-      <pattern id="lozenge" width="4" height="4" patternUnits="userSpaceOnUse">
+      <pattern id="lozenge${u}" width="4" height="4" patternUnits="userSpaceOnUse">
         <rect width="4" height="4" fill="${BLU}"/><path d="M2 .4 L3.6 2 L2 3.6 L.4 2 Z" fill="#fff"/>
       </pattern>
-      <clipPath id="halfClip"><rect x="18" y="14" width="64" height="56"/></clipPath>
+      <clipPath id="halfClip${u}"><rect x="18" y="14" width="64" height="56"/></clipPath>
     </defs>
     <rect x="18" y="14" width="64" height="112" fill="#fff"/>
-    <g clip-path="url(#halfClip)">${half}</g>
-    <g transform="rotate(180 50 70)"><g clip-path="url(#halfClip)">${half}</g></g>
+    <g clip-path="url(#halfClip${u})">${half}</g>
+    <g transform="rotate(180 50 70)"><g clip-path="url(#halfClip${u})">${half}</g></g>
     <path d="M18 70 L82 70" stroke="${BLK}" stroke-width=".5"/>
     <rect x="18" y="14" width="64" height="112" fill="none" stroke="${BLU}" stroke-width="1"/>`;
 }
@@ -449,7 +477,7 @@ LABELS.forEach((l, i) => {
 // Flèche retour : appui simple = annuler la dernière carte, appui 3 s = paramètres
 onPress(document.getElementById('back'), undoLast, openSettings);
 
-const MAX_CARDS = { 1: 4, 2: 3, 3: 2 };
+const MAX_CARDS = { 1: 4, 2: 3, 3: 2, 4: 0 };
 const full = () => entered.length >= MAX_CARDS[phase];
 
 function clearPending() {
@@ -509,6 +537,7 @@ const reveal = document.getElementById('reveal');
 document.getElementById('predict').addEventListener('click', () => {
   const res = predictCard();
   if (!res) { if (navigator.vibrate) navigator.vibrate(30); return; }
+  record[phase] = { entered: entered.slice(), pred: res };   // mémorisé pour la phase 4
   const w = Math.min(window.innerWidth * .82, window.innerHeight * .82 / 1.4);
   reveal.innerHTML = '';
   reveal.appendChild(cardEl(res, w));
@@ -531,8 +560,12 @@ function clearTable() {
   clearPending();
   renderPile();
 }
-function nextPhase() { phase = phase >= 3 ? 1 : phase + 1; clearTable(); }
-function resetApp()  { phase = 1; clearTable(); }   // les paramètres sont conservés
+function nextPhase() {
+  if (phase >= 4) { phase = 1; record = { 1: null, 2: null, 3: null }; closeDeck(); clearTable(); return; }
+  phase++; clearTable();
+  if (phase === 4) openDeck();
+}
+function resetApp()  { phase = 1; record = { 1: null, 2: null, 3: null }; closeDeck(); clearTable(); }   // les paramètres sont conservés
 
 /* ======================================================================
    Paramètres (enregistrés sur le téléphone)
@@ -603,6 +636,133 @@ function renderSettings() {
     editing === 'p3' ? 'Phase 3 : la carte à prédire' : '';
   document.getElementById('phaseInfo').textContent = `Phase en cours : ${phase}`;
 }
+
+/* ======================================================================
+   Phase 4 : le jeu complet
+   Mémoire : phase 1 -> A B C D (saisies) + E (prédite)
+             phase 2 -> F G H (saisies) + I (prédite)
+             phase 3 -> J K (saisies) + L (prédite)
+   Le jeu montre I, puis H G F E D C B A à chaque swipe,
+   défile très vite, et s'arrête sur J, K, L (L = carte du dessus).
+   ====================================================================== */
+let record = { 1: null, 2: null, 3: null };
+const deckEl = document.getElementById('deck');
+const stackEl = document.getElementById('stack');
+const fanEl = document.getElementById('fan');
+let deckSeq = [], deckIdx = 0, deckState = 'off', finalCards = [];
+const SWIPE_COUNT = 9; // I H G F E D C B A
+
+function buildDeck() {
+  const r1 = record[1] || { entered: [], pred: null };
+  const r2 = record[2] || { entered: [], pred: null };
+  const r3 = record[3] || { entered: [], pred: null };
+  const A_E = [...r1.entered.slice(0, 4), r1.pred];
+  const F_I = [...r2.entered.slice(0, 3), r2.pred];
+  const J_L = [...r3.entered.slice(0, 2), r3.pred];
+  const used = [];
+  const all = []; for (let v = 1; v <= 13; v++) for (let s = 0; s < 4; s++) all.push({ v, s });
+  const take = c => { if (c && !used.some(u => same(u, c))) { used.push(c); return c; } return null; };
+  const named = [...A_E, ...F_I, ...J_L].map(take);
+  // Une carte manquante est remplacée par une carte au hasard (jamais vue)
+  const spare = () => { const free = all.filter(c => !used.some(u => same(u, c))); const c = free[Math.floor(Math.random() * free.length)]; used.push(c); return c; };
+  const fixed = named.map(c => c || spare());
+  const [A, B, C, D, E, F, G, H, I, J, K, L] = fixed;
+  const rest = all.filter(c => !used.some(u => same(u, c))).sort(() => Math.random() - .5);
+  deckSeq = [I, H, G, F, E, D, C, B, A, ...rest];
+  finalCards = [J, K, L];
+}
+
+const deckW = () => Math.min(window.innerWidth * .72, window.innerHeight * .62 / 1.4);
+
+function openDeck() {
+  buildDeck();
+  deckIdx = 0; deckState = 'swipe';
+  fanEl.innerHTML = ''; fanEl.style.display = 'none';
+  stackEl.style.display = '';
+  deckEl.classList.add('show');
+  renderStack();
+}
+
+function closeDeck() { deckEl.classList.remove('show'); deckState = 'off'; }
+
+function renderStack(blur) {
+  const w = deckW();
+  stackEl.style.setProperty('--cw', w + 'px');
+  stackEl.style.setProperty('--ch', w * 1.4 + 'px');
+  const left = deckSeq.length - deckIdx + 3;           // cartes restantes (avec J K L)
+  stackEl.style.setProperty('--th', Math.max(2, Math.round(left / 5)) + 'px');
+  stackEl.innerHTML = '<div class="thick"></div>';
+  // La carte suivante est déjà en dessous (sauf sous A : le défilement rapide suit)
+  if (!blur && deckIdx + 1 < SWIPE_COUNT) stackEl.appendChild(cardEl(deckSeq[deckIdx + 1], w)).classList.add('under');
+  const top = stackEl.appendChild(cardEl(deckSeq[deckIdx], w));
+  top.classList.add('top');
+  if (blur) top.classList.add('blur');
+  else attachSwipe(top);
+}
+
+function attachSwipe(el) {
+  let x0 = 0, y0 = 0, dx = 0, dy = 0, drag = false;
+  el.addEventListener('pointerdown', e => { drag = true; x0 = e.clientX; y0 = e.clientY; dx = dy = 0; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    dx = e.clientX - x0; dy = e.clientY - y0;
+    el.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
+  });
+  const end = () => {
+    if (!drag) return; drag = false;
+    el.style.transition = 'transform .22s ease-out';
+    if (Math.hypot(dx, dy) > 50) {
+      const k = 900 / Math.max(1, Math.hypot(dx, dy));
+      el.style.transform = `translate(${dx * k}px, ${dy * k}px) rotate(${dx / 6}deg)`;
+      deckState = 'anim';
+      setTimeout(() => {
+        deckIdx++;
+        if (deckIdx >= SWIPE_COUNT) fastRun(); else { deckState = 'swipe'; renderStack(); }
+      }, 200);
+    } else el.style.transform = '';
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+// Défilement rapide des cartes du milieu, illisibles
+function fastRun() {
+  deckState = 'fast';
+  const stopAt = deckSeq.length;
+  const tick = () => {
+    if (deckIdx >= stopAt) return showFinal();
+    renderStack(true);
+    deckIdx++;
+    setTimeout(tick, 35);
+  };
+  tick();
+}
+
+function showFinal() {
+  deckState = 'final';
+  stackEl.style.display = 'none';
+  const w = Math.min(deckW() * .78, window.innerWidth * .92 / 1.84), off = w * .42;
+  fanEl.style.display = '';
+  fanEl.style.setProperty('--cw', w + 'px');
+  fanEl.style.setProperty('--ch', w * 1.4 + 'px');
+  fanEl.style.setProperty('--off', off + 'px');
+  fanEl.style.setProperty('--n', 3);
+  fanEl.innerHTML = '';
+  finalCards.forEach((c, i) => {
+    const el = cardEl(c, w);
+    el.style.setProperty('--i', i); el.style.zIndex = i + 1;
+    fanEl.appendChild(el);
+  });
+}
+
+// Double toucher sur les 3 dernières cartes -> retour à la phase 1
+let deckLastTap = 0;
+deckEl.addEventListener('click', () => {
+  if (deckState !== 'final') return;
+  const now = Date.now();
+  if (now - deckLastTap < 400) { deckLastTap = 0; nextPhase(); }
+  else deckLastTap = now;
+});
 
 window.addEventListener('resize', () => renderPile());
 renderPile();
