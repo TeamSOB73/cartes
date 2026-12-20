@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b5d2a">
+<title>Cartes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    user-select: none; -webkit-user-select: none; touch-action: manipulation;
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  body {
+    background:
+      radial-gradient(ellipse at center, #17803d 0%, #0e6a30 55%, #08481f 100%);
+    color: #fff;
+  }
+  /* Grain léger du tapis */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .18;
+    background-image: repeating-linear-gradient(45deg, rgba(0,0,0,.25) 0 1px, transparent 1px 3px),
+                      repeating-linear-gradient(-45deg, rgba(255,255,255,.12) 0 1px, transparent 1px 3px);
+  }
+
+  #app {
+    position: relative; height: 100%;
+    display: flex; flex-direction: column;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+
+  /* ---------- Zone des cartes saisies ---------- */
+  #table {
+    position: relative; flex: 1 1 auto; min-height: 0;
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 4vh;
+  }
+  #pile { position: relative; height: var(--ch); width: 100%; }
+  #pile .card {
+    position: absolute; top: 0;
+    left: calc(50% - (var(--cw) / 2) - (var(--n) - 1) * var(--off) / 2 + var(--i) * var(--off));
+  }
+  #pile .card.new { animation: drop .25s ease-out; }
+  @keyframes drop { from { transform: translateY(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* ---------- Carte ---------- */
+  .card {
+    width: var(--cw); height: var(--ch);
+    background: #fdfdfb; border-radius: calc(var(--cw) * .08);
+    box-shadow: 0 3px 10px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.15);
+    color: #111; position: relative; overflow: hidden;
+  }
+  .card.red { color: #c8102e; }
+  .card .corner {
+    position: absolute; display: flex; flex-direction: column; align-items: center;
+    line-height: 1; font-weight: bold; font-size: calc(var(--cw) * .2);
+  }
+  .card .corner span:last-child { font-size: .85em; margin-top: .05em; }
+  .card .tl { top: 6%; left: 7%; }
+  .card .br { bottom: 6%; right: 7%; transform: rotate(180deg); }
+  .card .center {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--cw) * .55);
+  }
+  .card .center.face {
+    flex-direction: column; font-weight: bold;
+  }
+  .card .center.face .fl { font-size: .8em; line-height: 1; }
+  .card .center.face .fs { font-size: .55em; line-height: 1; }
+  .card .frame {
+    position: absolute; inset: 18% 20%; border: 2px solid currentColor; border-radius: 6px; opacity: .35;
+  }
+
+  /* ---------- Clavier ---------- */
+  #pad {
+    flex: 0 0 auto; display: flex; gap: 12px; margin-top: 12px;
+  }
+  #suits {
+    flex: 0 0 22%; display: flex; flex-direction: column; gap: 10px;
+  }
+  #right { flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; }
+  #values {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .btn {
+    border: 0; border-radius: 12px; color: #fff; cursor: pointer;
+    background: rgba(0,0,0,.22);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), 0 2px 4px rgba(0,0,0,.3);
+    font-family: inherit; font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .12s, transform .08s;
+  }
+  .btn:active { transform: scale(.95); }
+  .btn.sel { background: rgba(255,255,255,.26); }
+  .suit { flex: 1; font-size: 2.6rem; min-height: 56px; background: rgba(255,255,255,.9); }
+  .suit.black { color: #111; }
+  .suit.red { color: #c8102e; }
+  .suit.sel { background: #fff7c2; box-shadow: 0 0 0 3px #ffe066; }
+  .val { font-size: 1.45rem; height: 52px; }
+  .val.sel { box-shadow: 0 0 0 3px #ffe066; }
+  #predict {
+    height: 58px; font-size: 1.35rem; letter-spacing: .08em;
+    background: linear-gradient(#c9a43a, #9c7a1c); color: #2b1d00;
+    box-shadow: 0 3px 8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.4);
+  }
+
+  /* ---------- Révélation plein écran ---------- */
+  #reveal {
+    position: fixed; inset: 0; z-index: 10; display: none;
+    align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, #17803d 0%, #08481f 100%);
+  }
+  #reveal.show { display: flex; animation: fade .4s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+  #reveal .card { box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+
+  /* ---------- Flèche retour ---------- */
+  #back {
+    position: absolute; top: 0; right: 0; width: 46px; height: 46px; border: 0; border-radius: 50%;
+    background: rgba(0,0,0,.18); color: rgba(255,255,255,.75); font-size: 1.6rem; line-height: 1;
+    display: flex; align-items: center; justify-content: center; z-index: 5;
+  }
+  #back:active { background: rgba(0,0,0,.35); }
+
+  /* ---------- Paramètres ---------- */
+  #settings {
+    position: fixed; inset: 0; z-index: 20; display: none; overflow-y: auto;
+    background: rgba(4, 30, 14, .96); font-family: system-ui, sans-serif;
+  }
+  #settings.show { display: block; }
+  .sbox { padding: max(16px, env(safe-area-inset-top)) 16px 24px; max-width: 520px; margin: 0 auto; }
+  .sbox h2 { margin: 0 0 4px; font-weight: 600; }
+  .muted { color: rgba(255,255,255,.6); margin: 0; font-size: .95rem; }
+  .sbox section { margin-top: 18px; }
+  .srow { display: flex; align-items: center; gap: 12px; }
+  .sbtn { padding: 10px 18px; font-size: 1.05rem; font-family: system-ui, sans-serif; }
+  .sbtn.active { box-shadow: 0 0 0 3px #ffe066; }
+  .slots { display: flex; gap: 10px; margin-top: 10px; min-height: 81px; }
+  .slot { width: 58px; height: 81px; border-radius: 6px; border: 2px dashed rgba(255,255,255,.3); }
+  #picker { margin-top: 18px; }
+  #pkHint { margin: 0 0 8px; color: #ffe066; }
+  #pkSuits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+  #pkSuits .suit { min-height: 52px; font-size: 2rem; }
+  #pkVals { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  #pkVals .val { height: 46px; font-size: 1.1rem; }
+  .close { margin-top: 24px; width: 100%; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="table"><div id="pile"></div><button id="back" aria-label="Retour">&#x21B6;</button></div>
+
+  <div id="pad">
+    <div id="suits"></div>
+    <div id="right">
+      <div id="values"></div>
+      <button class="btn" id="predict">PRÉDIRE</button>
+    </div>
+  </div>
+</div>
+
+<div id="reveal"></div>
+
+<div id="settings">
+  <div class="sbox">
+    <h2>Paramètres</h2>
+    <p id="phaseInfo" class="muted"></p>
+    <section>
+      <div class="srow"><button class="btn sbtn" id="btnP2">Phase 2</button><span class="muted">4 cartes connues</span></div>
+      <div class="slots" id="slotsP2"></div>
+    </section>
+    <section>
+      <div class="srow"><button class="btn sbtn" id="btnP3">Phase 3</button><span class="muted">1 carte forcée</span></div>
+      <div class="slots" id="slotsP3"></div>
+    </section>
+    <div id="picker">
+      <p id="pkHint"></p>
+      <div id="pkSuits"></div>
+      <div id="pkVals"></div>
+    </div>
+    <button class="btn sbtn close" id="closeSettings">Fermer</button>
+  </div>
+</div>
+
+<script>
+/* ======================================================================
+   Données
+   ====================================================================== */
+// Ordre des couleurs = ordre utilisé pour le code ET pour départager deux cartes de même valeur.
+const SUITS = [
+  { id: 'P', sym: '♠', name: 'Pique',   red: false },
+  { id: 'C', sym: '♥', name: 'Coeur',   red: true  },
+  { id: 'T', sym: '♣', name: 'Trèfle',  red: false },
+  { id: 'K', sym: '♦', name: 'Carreau', red: true  },
+];
+const LABELS = ['A','2','3','4','5','6','7','8','9','10','V','D','R']; // valeur = index + 1
+
+/* ======================================================================
+   État
+   ====================================================================== */
+let entered = [];          // [{v: 1..13, s: 0..3}]
+let firstOrder = null;     // 'suit' (couleur puis valeur) ou 'value' (valeur puis couleur)
+let pendSuit = null, pendVal = null, firstTap = null;
+let phase = 1;              // 1, 2 ou 3
+
+/* ======================================================================
+   Décodage secret
+   ====================================================================== */
+const key = c => c.v * 4 + c.s;  // tri : valeur, puis couleur en cas d'égalité
+
+function decode(cards, order) {
+  if (cards.length < 4) return null;
+  const sorted = cards.slice(0, 4).sort((a, b) => key(a) - key(b));
+  const rankIn = (list, c) => list.findIndex(x => key(x) === key(c));
+
+  // Carte 1 : rang parmi les 4 -> couleur
+  const r1 = rankIn(sorted, cards[0]);
+  const rest3 = sorted.filter(x => key(x) !== key(cards[0]));
+  // Carte 2 : rang parmi les 3 restantes -> paire (A-2 / 3-4 / 5-6)
+  const r2 = rankIn(rest3, cards[1]);
+  const rest2 = rest3.filter(x => key(x) !== key(cards[1]));
+  // Carte 3 : rang parmi les 2 restantes -> plus petite / plus grande
+  const r3 = rankIn(rest2, cards[2]);
+
+  const v = (order === 'value' ? 6 : 0) + r2 * 2 + r3 + 1;
+  return { v, s: r1 };
+}
+
+/* ======================================================================
+   Rendu d'une carte
+   ====================================================================== */
+/* ======================================================================
+   Dessin vectoriel des cartes (style jeu classique)
+   ====================================================================== */
+const RED = '#d6202b', BLK = '#161616', YEL = '#f3c512', BLU = '#2a5bb5', SKIN = '#fbe6c8';
+const CARD_LAB = ['A','2','3','4','5','6','7','8','9','10','J','Q','K']; // indices imprimés sur la carte
+
+const SUIT_PATH = [
+  // Pique
+  'M50 3 C60 22 96 40 96 62 C96 78 84 87 71 87 C62 87 56 82 53 76 C54 86 58 92 67 97 L33 97 C42 92 46 86 47 76 C44 82 38 87 29 87 C16 87 4 78 4 62 C4 40 40 22 50 3 Z',
+  // Coeur
+  'M50 94 C33 74 3 56 3 31 C3 13 16 3 30 3 C40 3 47 9 50 18 C53 9 60 3 70 3 C84 3 97 13 97 31 C97 56 67 74 50 94 Z',
+  // Trèfle
+  'M50 4 A21 21 0 0 1 64 41 A21 21 0 1 1 55 74 C56 84 60 91 68 97 L32 97 C40 91 44 84 45 74 A21 21 0 1 1 36 41 A21 21 0 0 1 50 4 Z',
+  // Carreau
+  'M50 2 Q66 26 88 50 Q66 74 50 98 Q34 74 12 50 Q34 26 50 2 Z',
+];
+const suitColor = s => SUITS[s].red ? RED : BLK;
+
+function pip(s, x, y, size, flip) {
+  return `<path d="${SUIT_PATH[s]}" fill="${suitColor(s)}" transform="translate(${x} ${y}) rotate(${flip ? 180 : 0}) translate(${-size/2} ${-size/2}) scale(${size/100})"/>`;
+}
+
+// Positions des points (carte 100 x 140), comme sur un jeu standard
+const L = 31, M = 50, R = 69, T = 24, B = 116, C = 70;
+const r4 = [T, T + 92/3, T + 184/3, B];
+const LAYOUT = {
+  2: [[M,T],[M,B]],
+  3: [[M,T],[M,C],[M,B]],
+  4: [[L,T],[R,T],[L,B],[R,B]],
+  5: [[L,T],[R,T],[M,C],[L,B],[R,B]],
+  6: [[L,T],[R,T],[L,C],[R,C],[L,B],[R,B]],
+  7: [[L,T],[R,T],[M,47],[L,C],[R,C],[L,B],[R,B]],
+  8: [[L,T],[R,T],[M,47],[L,C],[R,C],[M,93],[L,B],[R,B]],
+  9: [...r4.map(y=>[L,y]), ...r4.map(y=>[R,y]), [M,C]],
+  10:[...r4.map(y=>[L,y]), ...r4.map(y=>[R,y]), [M,T+46/3], [M,B-46/3]],
+};
+
+function indexMarks(c) {
+  const lab = CARD_LAB[c.v - 1], col = suitColor(c.s);
+  const ten = lab === '10';
+  const one = `<text x="9.5" y="17" text-anchor="middle" font-family="'sans-serif-condensed','Roboto Condensed','Arial Narrow',Arial,sans-serif"
+     font-size="${ten ? 13 : 15}" ${ten ? 'letter-spacing="-1.2"' : ''} fill="${col}">${lab}</text>` + pip(c.s, 9.5, 25, 9);
+  return `<g>${one}</g><g transform="rotate(180 50 70)">${one}</g>`;
+}
+
+// Moitié haute d'une figure (dessin original), répétée tête-bêche
+function courtHalf(c) {
+  const v = c.v, sc = suitColor(c.s);
+  const robeMain = c.s % 2 ? RED : BLU, robeAlt = c.s % 2 ? BLU : RED;
+  let hat = '', prop = '', hair = '';
+  if (v === 11) { // Valet : toque + hallebarde
+    hat = `<path d="M40 25 L41 18 L59 18 L60 25 Z" fill="${RED}" stroke="${BLK}" stroke-width=".5"/>
+           <rect x="40" y="23" width="20" height="3" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>
+           <path d="M59 19 Q66 16 64 24 Q62 20 59 21 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".4"/>`;
+    hair = `<path d="M41 27 Q38 34 41 40 L44 40 L44 27 Z M59 27 Q62 34 59 40 L56 40 L56 27 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>`;
+    prop = `<rect x="71" y="22" width="2.4" height="48" fill="${YEL}" stroke="${BLK}" stroke-width=".4"/>
+            <path d="M72.2 14 L76 22 L68.4 22 Z" fill="${RED}" stroke="${BLK}" stroke-width=".4"/>`;
+  } else if (v === 12) { // Dame : couronne fine + fleur
+    hat = `<path d="M41 25 L41 18 L45 21 L50 16 L55 21 L59 18 L59 25 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>
+           <circle cx="50" cy="21" r="1.3" fill="${RED}"/><circle cx="44.5" cy="22.5" r="1" fill="${BLU}"/><circle cx="55.5" cy="22.5" r="1" fill="${BLU}"/>`;
+    hair = `<path d="M41 25 Q36 36 40 46 L44 44 L44 27 Z M59 25 Q64 36 60 46 L56 44 L56 27 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>`;
+    prop = `<path d="M29 66 L30 49" stroke="#2c7a2c" stroke-width="1.2"/>
+            <circle cx="30" cy="47" r="3.2" fill="${RED}" stroke="${BLK}" stroke-width=".4"/><circle cx="30" cy="47" r="1.2" fill="${YEL}"/>`;
+  } else { // Roi : grande couronne + épée + barbe
+    hat = `<path d="M39 26 L38 14 L43 19 L46 12 L50 18 L54 12 L57 19 L62 14 L61 26 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>
+           <rect x="39" y="23" width="22" height="3" fill="${RED}" stroke="${BLK}" stroke-width=".4"/>`;
+    hair = `<path d="M43 35 Q50 46 57 35 L57 38 Q50 50 43 38 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>`;
+    prop = `<path d="M72 16 L69 15 L66 60 L69 61 Z" fill="#d9dde3" stroke="${BLK}" stroke-width=".4"/>
+            <rect x="62" y="55" width="11" height="2.2" fill="${YEL}" stroke="${BLK}" stroke-width=".4"/>`;
+  }
+  return `
+    ${prop}
+    <g transform="translate(0 8)">
+    <!-- robe -->
+    <path d="M22 70 L24 50 Q30 42 42 41 L58 41 Q70 42 76 50 L78 70 Z" fill="${robeMain}" stroke="${BLK}" stroke-width=".6"/>
+    <path d="M24 52 Q28 46 35 44 L35 70 L23 70 Z" fill="url(#lozenge)" stroke="${BLK}" stroke-width=".4"/>
+    <path d="M76 52 Q72 46 65 44 L65 70 L77 70 Z" fill="url(#lozenge)" stroke="${BLK}" stroke-width=".4"/>
+    <rect x="44" y="43" width="12" height="27" fill="${robeAlt}" stroke="${BLK}" stroke-width=".4"/>
+    <rect x="47.5" y="43" width="5" height="27" fill="${YEL}" stroke="${BLK}" stroke-width=".4"/>
+    <path d="M47.5 47 h5 M47.5 51 h5 M47.5 55 h5 M47.5 59 h5 M47.5 63 h5 M47.5 67 h5" stroke="${BLK}" stroke-width=".4"/>
+    <path d="M30 62 L70 54 L70 58 L30 66 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".4"/>
+    <!-- col -->
+    <path d="M38 41 L42 45 L46 41 L50 45 L54 41 L58 45 L62 41 L62 39 L38 39 Z" fill="${YEL}" stroke="${BLK}" stroke-width=".5"/>
+    </g>
+    <!-- tête -->
+    <g transform="translate(0 7) translate(50 30) scale(1.25) translate(-50 -30)">
+    ${hair}
+    <ellipse cx="50" cy="32" rx="6.5" ry="7.5" fill="${SKIN}" stroke="${BLK}" stroke-width=".5"/>
+    <path d="M46 30 h2.5 M51.5 30 h2.5" stroke="${BLK}" stroke-width=".6"/>
+    <circle cx="47.3" cy="31.3" r=".7" fill="${BLU}"/><circle cx="52.7" cy="31.3" r=".7" fill="${BLU}"/>
+    <path d="M50 31 L49.2 35 L50.5 35" stroke="${BLK}" stroke-width=".4" fill="none"/>
+    <path d="M48 37 Q50 38.2 52 37" stroke="${RED}" stroke-width=".6" fill="none"/>
+    ${v === 13 ? hair : ''}
+    ${hat}
+    </g>
+    <!-- symbole dans le cadre -->
+    ${pip(c.s, 26.5, 25, 14)}`;
+}
+
+function faceArt(c) {
+  const half = courtHalf(c);
+  return `
+    <defs>
+      <pattern id="lozenge" width="4" height="4" patternUnits="userSpaceOnUse">
+        <rect width="4" height="4" fill="${BLU}"/><path d="M2 .4 L3.6 2 L2 3.6 L.4 2 Z" fill="#fff"/>
+      </pattern>
+      <clipPath id="halfClip"><rect x="18" y="14" width="64" height="56"/></clipPath>
+    </defs>
+    <rect x="18" y="14" width="64" height="112" fill="#fff"/>
+    <g clip-path="url(#halfClip)">${half}</g>
+    <g transform="rotate(180 50 70)"><g clip-path="url(#halfClip)">${half}</g></g>
+    <path d="M18 70 L82 70" stroke="${BLK}" stroke-width=".5"/>
+    <rect x="18" y="14" width="64" height="112" fill="none" stroke="${BLU}" stroke-width="1"/>`;
+}
+
+function cardSVG(c) {
+  let body;
+  if (c.v === 1) {
+    body = c.s === 0
+      ? `<circle cx="50" cy="70" r="27" fill="none" stroke="${BLK}" stroke-width=".8"/>${pip(0, 50, 70, 46)}`
+      : pip(c.s, 50, 70, 30);
+  } else if (c.v <= 10) {
+    body = LAYOUT[c.v].map(([x, y]) => pip(c.s, x, y, 19, y > C + 1)).join('');
+  } else {
+    body = faceArt(c);
+  }
+  return `<svg viewBox="0 0 100 140" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">${body}${indexMarks(c)}</svg>`;
+}
+
+function cardEl(c, w) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.style.setProperty('--cw', w + 'px');
+  el.style.setProperty('--ch', (w * 1.4) + 'px');
+  el.innerHTML = cardSVG(c);
+  return el;
+}
+
+/* ======================================================================
+   Pile des cartes saisies (décalées)
+   ====================================================================== */
+const pile = document.getElementById('pile');
+const table = document.getElementById('table');
+
+function renderPile(animateLast) {
+  const h = table.clientHeight * .9;
+  const W = table.clientWidth;
+  let cw = Math.min(h / 1.4 * .92, W * .36, 170);
+  const off = cw * .42;
+  pile.style.setProperty('--cw', cw + 'px');
+  pile.style.setProperty('--ch', (cw * 1.4) + 'px');
+  pile.style.setProperty('--off', off + 'px');
+  pile.style.setProperty('--n', Math.max(entered.length, 1));
+  pile.innerHTML = '';
+  entered.forEach((c, i) => {
+    const el = cardEl(c, cw);
+    el.style.setProperty('--i', i);
+    el.style.zIndex = i + 1;
+    if (animateLast && i === entered.length - 1) el.classList.add('new');
+    pile.appendChild(el);
+  });
+}
+
+function undoLast() {
+  if (pendSuit !== null || pendVal !== null) { clearPending(); return; } // annule d'abord une saisie en cours
+  entered.pop();
+  if (entered.length === 0) firstOrder = null;
+  renderPile();
+}
+
+/* ======================================================================
+   Appui long (3 s) : utilitaire
+   ====================================================================== */
+const LONG_MS = 3000;
+function onPress(el, onTap, onLong) {
+  let timer = null, fired = false;
+  const start = e => {
+    fired = false; clearTimeout(timer);
+    timer = setTimeout(() => { fired = true; if (navigator.vibrate) navigator.vibrate(60); onLong(); }, LONG_MS);
+  };
+  const stop = () => clearTimeout(timer);
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', stop);
+  el.addEventListener('pointerleave', stop);
+  el.addEventListener('pointercancel', stop);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('click', e => { if (fired) { fired = false; return; } onTap(e); });
+}
+
+/* ======================================================================
+   Clavier : couleurs + valeurs
+   ====================================================================== */
+const suitsBox = document.getElementById('suits');
+const valuesBox = document.getElementById('values');
+
+SUITS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.className = 'btn suit ' + (s.red ? 'red' : 'black');
+  b.textContent = s.sym;
+  b.setAttribute('aria-label', s.name);
+  if (i === 1) onPress(b, () => tapSuit(i, b), resetApp);   // Coeur : appui 3 s = remise à zéro
+  else b.addEventListener('click', () => tapSuit(i, b));
+  suitsBox.appendChild(b);
+});
+LABELS.forEach((l, i) => {
+  const b = document.createElement('button');
+  b.className = 'btn val';
+  b.textContent = l;
+  b.addEventListener('click', () => tapValue(i + 1, b));
+  valuesBox.appendChild(b);
+});
+
+// Flèche retour : appui simple = annuler la dernière carte, appui 3 s = paramètres
+onPress(document.getElementById('back'), undoLast, openSettings);
+
+const MAX_CARDS = { 1: 4, 2: 3, 3: 2 };
+const full = () => entered.length >= MAX_CARDS[phase];
+
+function clearPending() {
+  pendSuit = pendVal = firstTap = null;
+  document.querySelectorAll('#pad .btn.sel').forEach(x => x.classList.remove('sel'));
+}
+
+function tapSuit(i, btn) {
+  if (full()) return;
+  if (firstTap === null) firstTap = 'suit';
+  pendSuit = i;
+  suitsBox.querySelectorAll('.sel').forEach(x => x.classList.remove('sel'));
+  btn.classList.add('sel');
+  tryComplete();
+}
+
+function tapValue(v, btn) {
+  if (full()) return;
+  if (firstTap === null) firstTap = 'value';
+  pendVal = v;
+  valuesBox.querySelectorAll('.sel').forEach(x => x.classList.remove('sel'));
+  btn.classList.add('sel');
+  tryComplete();
+}
+
+function tryComplete() {
+  if (pendSuit === null || pendVal === null) return;
+  const c = { v: pendVal, s: pendSuit };
+  if (entered.some(x => x.v === c.v && x.s === c.s)) { clearPending(); return; } // déjà posée
+  if (entered.length === 0) firstOrder = firstTap;
+  entered.push(c);
+  clearPending();
+  renderPile(true);
+}
+
+/* ======================================================================
+   Phases et prédiction
+   ====================================================================== */
+const same = (a, b) => a.v === b.v && a.s === b.s;
+
+function predictCard() {
+  if (phase === 1) return decode(entered, firstOrder);
+  if (phase === 2) {
+    // Les 4 cartes sont connues : on montre celle qui n'a pas été saisie
+    if (settings.p2.length < 4 || entered.length < 3) return null;
+    return settings.p2.find(k => !entered.some(e => same(e, k))) || null;
+  }
+  if (phase === 3) {
+    if (!settings.p3 || entered.length < 2) return null;
+    return settings.p3;
+  }
+  return null;
+}
+
+const reveal = document.getElementById('reveal');
+
+document.getElementById('predict').addEventListener('click', () => {
+  const res = predictCard();
+  if (!res) { if (navigator.vibrate) navigator.vibrate(30); return; }
+  const w = Math.min(window.innerWidth * .82, window.innerHeight * .82 / 1.4);
+  reveal.innerHTML = '';
+  reveal.appendChild(cardEl(res, w));
+  reveal.classList.add('show');
+  const de = document.documentElement;
+  if (de.requestFullscreen && !document.fullscreenElement) de.requestFullscreen().catch(() => {});
+});
+
+// Double toucher sur la révélation -> phase suivante (après la phase 3, retour à la phase 1 pour l'instant)
+let lastTap = 0;
+reveal.addEventListener('click', () => {
+  const now = Date.now();
+  if (now - lastTap < 400) { lastTap = 0; nextPhase(); }
+  else lastTap = now;
+});
+
+function clearTable() {
+  reveal.classList.remove('show');
+  entered = []; firstOrder = null;
+  clearPending();
+  renderPile();
+}
+function nextPhase() { phase = phase >= 3 ? 1 : phase + 1; clearTable(); }
+function resetApp()  { phase = 1; clearTable(); }   // les paramètres sont conservés
+
+/* ======================================================================
+   Paramètres (enregistrés sur le téléphone)
+   ====================================================================== */
+const STORE = 'magie-prediction-parametres';
+let settings = { p2: [], p3: null };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(STORE)) || {}); } catch (e) {}
+const saveSettings = () => { try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch (e) {} };
+
+const panel = document.getElementById('settings');
+let editing = null;            // 'p2' ou 'p3' pendant la saisie
+let sSuit = null, sVal = null;
+
+function openSettings() { editing = null; renderSettings(); panel.classList.add('show'); }
+document.getElementById('closeSettings').addEventListener('click', () => { editing = null; panel.classList.remove('show'); });
+
+document.getElementById('btnP2').addEventListener('click', () => { settings.p2 = []; editing = 'p2'; saveSettings(); renderSettings(); });
+document.getElementById('btnP3').addEventListener('click', () => { settings.p3 = null; editing = 'p3'; saveSettings(); renderSettings(); });
+
+// Sélecteur de carte des paramètres
+const pkSuits = document.getElementById('pkSuits'), pkVals = document.getElementById('pkVals');
+SUITS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.className = 'btn suit ' + (s.red ? 'red' : 'black'); b.textContent = s.sym;
+  b.addEventListener('click', () => { sSuit = i; pickerSel(); pickTry(); });
+  pkSuits.appendChild(b);
+});
+LABELS.forEach((l, i) => {
+  const b = document.createElement('button');
+  b.className = 'btn val'; b.textContent = l;
+  b.addEventListener('click', () => { sVal = i + 1; pickerSel(); pickTry(); });
+  pkVals.appendChild(b);
+});
+function pickerSel() {
+  [...pkSuits.children].forEach((b, i) => b.classList.toggle('sel', i === sSuit));
+  [...pkVals.children].forEach((b, i) => b.classList.toggle('sel', i + 1 === sVal));
+}
+function pickTry() {
+  if (sSuit === null || sVal === null) return;
+  const c = { v: sVal, s: sSuit };
+  sSuit = sVal = null; pickerSel();
+  if (editing === 'p2') {
+    if (settings.p2.some(k => same(k, c))) return;
+    settings.p2.push(c);
+    if (settings.p2.length >= 4) editing = null;
+  } else if (editing === 'p3') {
+    settings.p3 = c; editing = null;
+  }
+  saveSettings(); renderSettings();
+}
+
+function renderSettings() {
+  const slots = (box, cards, n) => {
+    box.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      if (cards[i]) box.appendChild(cardEl(cards[i], 58));
+      else { const e = document.createElement('div'); e.className = 'slot'; box.appendChild(e); }
+    }
+  };
+  slots(document.getElementById('slotsP2'), settings.p2, 4);
+  slots(document.getElementById('slotsP3'), settings.p3 ? [settings.p3] : [], 1);
+  document.getElementById('btnP2').classList.toggle('active', editing === 'p2');
+  document.getElementById('btnP3').classList.toggle('active', editing === 'p3');
+  const picker = document.getElementById('picker');
+  picker.style.display = editing ? '' : 'none';
+  document.getElementById('pkHint').textContent =
+    editing === 'p2' ? `Phase 2 : carte ${settings.p2.length + 1} sur 4` :
+    editing === 'p3' ? 'Phase 3 : la carte à prédire' : '';
+  document.getElementById('phaseInfo').textContent = `Phase en cours : ${phase}`;
+}
+
+window.addEventListener('resize', () => renderPile());
+renderPile();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
