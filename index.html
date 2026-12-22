@@ -135,13 +135,13 @@
                 5px 5px 0 #d8d5cc, 6px 6px 12px rgba(0,0,0,.45);
   }
   #stack .top { touch-action: none; cursor: grab; }
-  #stack .blur { filter: blur(11px); transform: translateX(-4%); }
-  #fan { position: relative; width: 100%; height: var(--ch); }
+  #fan { position: absolute; left: 0; right: 0; top: calc(50% - var(--ch) / 2); height: var(--ch); }
   #fan .card {
     position: absolute; top: 0;
-    left: calc(50% - (var(--cw) / 2) - (var(--n) - 1) * var(--off) / 2 + var(--i) * var(--off));
-    animation: drop .3s ease-out;
+    box-shadow: -1px 0 3px rgba(0,0,0,.4), inset 0 0 0 1px rgba(0,0,0,.2);
+    animation: spread .09s ease-out;
   }
+  @keyframes spread { from { transform: translateX(45%); } to { transform: none; } }
 
   /* ---------- Flèche retour ---------- */
   #back {
@@ -685,7 +685,7 @@ function openDeck() {
 
 function closeDeck() { deckEl.classList.remove('show'); deckState = 'off'; }
 
-function renderStack(blur) {
+function renderStack() {
   const w = deckW();
   stackEl.style.setProperty('--cw', w + 'px');
   stackEl.style.setProperty('--ch', w * 1.4 + 'px');
@@ -693,11 +693,10 @@ function renderStack(blur) {
   stackEl.style.setProperty('--th', Math.max(2, Math.round(left / 5)) + 'px');
   stackEl.innerHTML = '<div class="thick"></div>';
   // La carte suivante est déjà en dessous (sauf sous A : le défilement rapide suit)
-  if (!blur && deckIdx + 1 < SWIPE_COUNT) stackEl.appendChild(cardEl(deckSeq[deckIdx + 1], w)).classList.add('under');
+  if (deckIdx + 1 < SWIPE_COUNT) stackEl.appendChild(cardEl(deckSeq[deckIdx + 1], w)).classList.add('under');
   const top = stackEl.appendChild(cardEl(deckSeq[deckIdx], w));
   top.classList.add('top');
-  if (blur) top.classList.add('blur');
-  else attachSwipe(top);
+  attachSwipe(top);
 }
 
 function attachSwipe(el) {
@@ -725,34 +724,34 @@ function attachSwipe(el) {
   el.addEventListener('pointercancel', end);
 }
 
-// Défilement rapide des cartes du milieu, illisibles
+// Défilement rapide en accordéon : les cartes s'étalent l'une sur l'autre,
+// on ne voit que leurs bords, et les 3 dernières (J, K, L) restent visibles, L dessus.
 function fastRun() {
   deckState = 'fast';
-  const stopAt = deckSeq.length;
+  stackEl.style.display = 'none';
+  const W = window.innerWidth;
+  const rest = deckSeq.slice(SWIPE_COUNT);                  // les 40 cartes du milieu
+  const step = Math.max(2, W * .008);                        // bord visible de chaque carte
+  const w = Math.min(deckW(), (W * .92 - rest.length * step) / 1.44);
+  const big = w * .22;                                       // décalage entre J, K et L
+  const total = rest.length * step + 2 * big + w;
+  const x0 = (W - total) / 2;
+  fanEl.innerHTML = '';
+  fanEl.style.display = '';
+  fanEl.style.setProperty('--ch', w * 1.4 + 'px');
+  const all = [...rest, ...finalCards];
+  let k = 0;
   const tick = () => {
-    if (deckIdx >= stopAt) return showFinal();
-    renderStack(true);
-    deckIdx++;
-    setTimeout(tick, 35);
+    if (k >= all.length) { deckState = 'final'; return; }
+    const el = cardEl(all[k], w);
+    const n = k - rest.length;                               // 0, 1, 2 pour J, K, L
+    el.style.left = (x0 + (n < 0 ? k * step : rest.length * step + n * big)) + 'px';
+    el.style.zIndex = k + 1;
+    fanEl.appendChild(el);
+    k++;
+    setTimeout(tick, n >= 0 ? 90 : 18);
   };
   tick();
-}
-
-function showFinal() {
-  deckState = 'final';
-  stackEl.style.display = 'none';
-  const w = Math.min(deckW() * .78, window.innerWidth * .92 / 1.84), off = w * .42;
-  fanEl.style.display = '';
-  fanEl.style.setProperty('--cw', w + 'px');
-  fanEl.style.setProperty('--ch', w * 1.4 + 'px');
-  fanEl.style.setProperty('--off', off + 'px');
-  fanEl.style.setProperty('--n', 3);
-  fanEl.innerHTML = '';
-  finalCards.forEach((c, i) => {
-    const el = cardEl(c, w);
-    el.style.setProperty('--i', i); el.style.zIndex = i + 1;
-    fanEl.appendChild(el);
-  });
 }
 
 // Double toucher sur les 3 dernières cartes -> retour à la phase 1
